@@ -2253,7 +2253,7 @@
                     <span class="text-base font-extrabold ${isOut ? 'text-amber-700' : 'text-emerald-700'} block">
                       ${isOut ? '-' : '+'}${r.bags}
                     </span>
-                    <span class="text-[10px] font-bold text-earth-400 block">${r.siloTon ? `Silo ${r.siloTon}T` : 'Bags'}</span>
+                    <span class="text-[10px] font-bold text-earth-400 block">${r.siloTon ? `Silo ${Number(r.siloTon).toFixed(2)}T` : 'Bags'}</span>
                     <div class="flex items-center justify-end gap-1 mt-1.5">
                       <button onclick="openEditRecordModal('${r.id}')" class="px-2 py-1 rounded-lg bg-earth-100 hover:bg-farm-100 text-farm-900 text-[10px] font-bold transition">
                         Amend
@@ -2315,22 +2315,6 @@
       if (disp) {
         const bags = Math.round(uiState.siloTons * 20);
         disp.textContent = `= ${bags} Bags (${Math.round(uiState.siloTons * 1000).toLocaleString()} kg)`;
-      }
-    }
-
-    function setSiloTonInput(val) {
-      let num = parseFloat(val);
-      if (isNaN(num) || num < 0) num = 0;
-      if (num > 30) {
-        num = 30;
-        const input = document.getElementById('input-silo-tons');
-        if (input) input.value = 30;
-      }
-      uiState.siloTons = Math.round(num * 10) / 10;
-      const disp = document.getElementById('silo-equiv-display');
-      if (disp) {
-        const bags = Math.round(uiState.siloTons * 20);
-        disp.textContent = `= ${bags} Bags (${(bags * 50).toLocaleString()} kg)`;
       }
     }
 
