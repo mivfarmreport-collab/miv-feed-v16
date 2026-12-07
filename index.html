@@ -3243,12 +3243,12 @@
           <div class="bg-white rounded-3xl p-4 shadow-soft border border-earth-200/70 space-y-2">
             <h3 class="text-xs font-extrabold uppercase tracking-wider text-earth-500">Feed Types (${appState.feedTypes.length})</h3>
             ${appState.feedTypes.map(ft => `
-              <div class="flex items-center justify-between p-2.5 rounded-2xl bg-earth-50 border border-earth-200">
-                <div class="flex items-center gap-2.5">
-                  <span class="px-2 py-1 rounded-lg bg-farm-900 text-white text-[10px] font-extrabold">${escapeHtml(ft.code)}</span>
-                  <span class="text-xs font-bold text-earth-900">${escapeHtml(ft.name)}</span>
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-earth-50 border border-earth-200">
+                <div class="flex items-center gap-2 flex-1 min-w-0">
+                  <input type="text" value="${escapeHtml(ft.code)}" onchange="updateFeedTypeCode('${ft.id}', this.value)" aria-label="Feed Code" class="w-20 text-center px-2 py-1.5 rounded-xl bg-farm-900 text-white text-[11px] font-extrabold uppercase border border-farm-900 focus:outline-none focus:ring-2 focus:ring-farm-600 shrink-0" />
+                  <input type="text" value="${escapeHtml(ft.name)}" onchange="updateFeedTypeName('${ft.id}', this.value)" aria-label="Feed Name" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white border border-earth-200 text-xs font-bold text-earth-900 focus:outline-none focus:ring-2 focus:ring-farm-700" />
                 </div>
-                <button onclick="deleteFeedType('${ft.id}')" class="p-2 rounded-xl text-red-600 hover:bg-red-50">
+                <button onclick="deleteFeedType('${ft.id}')" class="p-2 rounded-xl text-red-600 hover:bg-red-50 shrink-0" title="Delete Feed Type">
                   <i data-lucide="trash-2" class="w-4 h-4"></i>
                 </button>
               </div>
@@ -3446,6 +3446,36 @@
       saveState(true);
       showSnackbar(`${code} added`, 'success');
       renderApp();
+    }
+
+    function updateFeedTypeCode(id, code) {
+      const ft = appState.feedTypes.find(f => f.id === id);
+      const trimmed = (code || '').trim().toUpperCase();
+      if (!ft || !trimmed) {
+        renderApp();
+        return;
+      }
+      if (ft.code !== trimmed) {
+        ft.code = trimmed;
+        saveState(true);
+        showSnackbar('Feed code updated', 'success');
+        renderApp();
+      }
+    }
+
+    function updateFeedTypeName(id, name) {
+      const ft = appState.feedTypes.find(f => f.id === id);
+      const trimmed = (name || '').trim();
+      if (!ft || !trimmed) {
+        renderApp();
+        return;
+      }
+      if (ft.name !== trimmed) {
+        ft.name = trimmed;
+        saveState(true);
+        showSnackbar('Feed name updated', 'success');
+        renderApp();
+      }
     }
 
     function deleteFeedType(id) {
