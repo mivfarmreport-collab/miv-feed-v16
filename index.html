@@ -564,6 +564,7 @@
       ],
       workers: [],
       records: [],
+      deletedRecordIds: [],
       notifications: [],
       dropbox: {
         accessToken: '',
@@ -688,6 +689,7 @@
       const sampleIds = new Set(['rec-101', 'rec-102', 'rec-103', 'rec-104', 'rec-105', 'rec-106', 'rec-107', 'rec-108']);
       const cleanedRecords = (Array.isArray(saved.records) ? saved.records : []).filter(r => !sampleIds.has(r.id));
       const cleanedNotifications = (Array.isArray(saved.notifications) ? saved.notifications : []).filter(n => n.id !== 'n1' && n.id !== 'n2');
+      const cleanedDeletedIds = Array.isArray(saved.deletedRecordIds) ? Array.from(new Set(saved.deletedRecordIds.filter(Boolean))) : [];
 
       return {
         ...base,
@@ -699,7 +701,8 @@
         houses: mergedHouses,
         feedTypes: Array.isArray(saved.feedTypes) && saved.feedTypes.length ? saved.feedTypes : base.feedTypes,
         workers: standardizedWorkers,
-        records: cleanedRecords,
+        records: cleanedRecords.filter(r => !cleanedDeletedIds.includes(r.id)),
+        deletedRecordIds: cleanedDeletedIds,
         notifications: cleanedNotifications
       };
     }
@@ -761,7 +764,7 @@
       } catch (e) {}
 
       if (appState.dropbox.accessToken || appState.dropbox.refreshToken) {
-        if (appState.records.some(r => r._localDirty)) {
+        if (appState.records.some(r => r._localDirty) || appState._hasPendingCloudChanges) {
           await syncToDropbox(true);
         }
         await pullFromDropbox(true);
@@ -769,9 +772,15 @@
     }
 
     function mergeStatesNonDestructive(localState, remoteState) {
+      const deletedSet = new Set([
+        ...(Array.isArray(localState.deletedRecordIds) ? localState.deletedRecordIds : []),
+        ...(Array.isArray(remoteState.deletedRecordIds) ? remoteState.deletedRecordIds : [])
+      ]);
+
       const merged = normalizeState({
         ...localState,
         ...remoteState,
+        deletedRecordIds: Array.from(deletedSet),
         dropbox: localState.dropbox,
         security: remoteState.security || localState.security,
         cycle: remoteState.cycle || localState.cycle,
@@ -782,19 +791,27 @@
 
       const recMap = new Map();
       (Array.isArray(remoteState.records) ? remoteState.records : []).forEach(r => {
-        if (r && r.id) recMap.set(r.id, { ...r, _localDirty: false });
+        if (r && r.id && !deletedSet.has(r.id)) recMap.set(r.id, { ...r, _localDirty: false });
       });
       (Array.isArray(localState.records) ? localState.records : []).forEach(r => {
-        if (!r || !r.id) return;
+        if (!r || !r.id || deletedSet.has(r.id)) return;
         const existing = recMap.get(r.id);
-        if (!existing || r._localDirty || new Date(r.updatedAt || r.datetime) > new Date(existing.updatedAt || existing.datetime)) {
+        if (!existing) {
+          if (r._localDirty) recMap.set(r.id, r);
+          return;
+        }
+        const localTime = new Date(r.updatedAt || r.datetime).getTime() || 0;
+        const remoteTime = new Date(existing.updatedAt || existing.datetime).getTime() || 0;
+        if (r._localDirty && localTime >= remoteTime) {
+          recMap.set(r.id, r);
+        } else if (localTime > remoteTime) {
           recMap.set(r.id, r);
         }
       });
 
       const sampleIds = new Set(['rec-101', 'rec-102', 'rec-103', 'rec-104', 'rec-105', 'rec-106', 'rec-107', 'rec-108']);
       merged.records = Array.from(recMap.values())
-        .filter(r => !sampleIds.has(r.id))
+        .filter(r => !sampleIds.has(r.id) && !deletedSet.has(r.id))
         .sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
 
       return normalizeState(merged);
@@ -1148,6 +1165,8 @@
         const filePath = getNormalizedDropboxFilePath();
         const payload = JSON.stringify({
           ...appState,
+          _hasPendingCloudChanges: undefined,
+          deletedRecordIds: Array.isArray(appState.deletedRecordIds) ? appState.deletedRecordIds.slice(-500) : [],
           records: appState.records.map(r => {
             const copy = { ...r };
             delete copy._localDirty;
@@ -1189,6 +1208,7 @@
         }
 
         appState.records.forEach(r => { delete r._localDirty; });
+        delete appState._hasPendingCloudChanges;
         appState.dropbox.lastSync = new Date().toISOString();
         uiState.dropboxError = null;
         saveState(false);
@@ -1249,6 +1269,7 @@
         if (cloudData) {
           const prevFingerprint = JSON.stringify({
             records: appState.records,
+            deletedRecordIds: appState.deletedRecordIds,
             groups: appState.groups,
             houses: appState.houses,
             feedTypes: appState.feedTypes,
@@ -1259,6 +1280,7 @@
           saveState(false);
           const nextFingerprint = JSON.stringify({
             records: appState.records,
+            deletedRecordIds: appState.deletedRecordIds,
             groups: appState.groups,
             houses: appState.houses,
             feedTypes: appState.feedTypes,
@@ -3715,11 +3737,15 @@
       rec.lorryNumber = isDelivery ? document.getElementById('edit-rec-lorry').value.trim().toUpperCase() : '';
       rec.updatedAt = new Date().toISOString();
       rec._localDirty = true;
+      appState._hasPendingCloudChanges = true;
 
-      saveState(true);
+      saveState(false);
       closeEditRecordModal();
-      showSnackbar('Feed record amended & recalculated', 'success');
-      renderApp();
+      showSnackbar('Feed record amended & syncing...', 'success');
+      renderApp(true);
+      if (appState.dropbox.accessToken || appState.dropbox.refreshToken) {
+        syncToDropbox(true);
+      }
     }
 
     function confirmDeleteRecord(recordId) {
@@ -3733,11 +3759,19 @@
         document.getElementById('confirm-desc').textContent = 'This entry will be removed and all group/house totals will update immediately.';
         const okBtn = document.getElementById('confirm-ok-btn');
         okBtn.onclick = () => {
+          if (!Array.isArray(appState.deletedRecordIds)) appState.deletedRecordIds = [];
+          if (!appState.deletedRecordIds.includes(recordId)) {
+            appState.deletedRecordIds.push(recordId);
+          }
           appState.records = appState.records.filter(r => r.id !== recordId);
-          saveState(true);
+          appState._hasPendingCloudChanges = true;
+          saveState(false);
           closeConfirmModal();
-          showSnackbar('Record deleted', 'success');
-          renderApp();
+          showSnackbar('Record deleted & syncing...', 'success');
+          renderApp(true);
+          if (appState.dropbox.accessToken || appState.dropbox.refreshToken) {
+            syncToDropbox(true);
+          }
         };
         document.getElementById('confirm-modal').classList.remove('hidden');
       });
@@ -3785,7 +3819,7 @@
     function initMultiDeviceSyncListeners() {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && (appState.dropbox.accessToken || appState.dropbox.refreshToken)) {
-          if (appState.records.some(r => r._localDirty)) {
+          if (appState.records.some(r => r._localDirty) || appState._hasPendingCloudChanges) {
             syncToDropbox(true).then(() => pullFromDropbox(true));
           } else {
             pullFromDropbox(true);
@@ -3801,13 +3835,13 @@
 
       setInterval(() => {
         if (document.visibilityState === 'visible' && !uiState.dropboxSyncing && (appState.dropbox.accessToken || appState.dropbox.refreshToken)) {
-          if (appState.records.some(r => r._localDirty)) {
+          if (appState.records.some(r => r._localDirty) || appState._hasPendingCloudChanges) {
             syncToDropbox(true);
           } else {
             pullFromDropbox(true);
           }
         }
-      }, 25000);
+      }, 10000);
     }
 
     // Boot Application on Window Load
