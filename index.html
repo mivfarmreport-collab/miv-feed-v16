@@ -1769,13 +1769,15 @@
       }
       const activeGroup = activeUserGroups.find(g => g.id === uiState.selectedGroupId) || activeUserGroups[0];
       const groupHouses = getSortedGroupHouses(uiState.selectedGroupId);
-      if (!groupHouses.some(h => h.id === uiState.selectedHouseId)) {
-        uiState.selectedHouseId = groupHouses.length ? groupHouses[0].id : (appState.houses[0]?.id || '');
-      }
       const nonStoreHouses = groupHouses.filter(h => !(h.isStore || String(h.name).trim().toUpperCase() === 'STORE'));
-      const isSiloDeliveryMode = uiState.selectedEntryType === 'input' && uiState.deliveryUnitMode === 'silo';
-      if (isSiloDeliveryMode && nonStoreHouses.length > 0 && !nonStoreHouses.some(h => h.id === uiState.selectedHouseId)) {
+      const isDelivery = uiState.selectedEntryType === 'input';
+      const isSiloDeliveryMode = isDelivery && uiState.deliveryUnitMode === 'silo';
+
+      // For Hopper Input or Silo Delivery, ensure a non-STORE house is selected
+      if ((!isDelivery || isSiloDeliveryMode) && nonStoreHouses.length > 0 && !nonStoreHouses.some(h => h.id === uiState.selectedHouseId)) {
         uiState.selectedHouseId = nonStoreHouses[0].id;
+      } else if (!groupHouses.some(h => h.id === uiState.selectedHouseId)) {
+        uiState.selectedHouseId = (nonStoreHouses.length ? nonStoreHouses[0].id : (groupHouses[0]?.id || appState.houses[0]?.id || ''));
       }
       const houseWorkers = appState.workers.filter(w => w.houseId === uiState.selectedHouseId);
       const availableWorkers = houseWorkers.length > 0 ? houseWorkers : appState.workers;
@@ -1786,7 +1788,6 @@
         uiState.selectedFeedTypeId = appState.feedTypes[0].id;
       }
 
-      const isDelivery = uiState.selectedEntryType === 'input';
       const cycleInfo = getCycleDayInfo(activeGroup?.id);
       const todayIsoDate = new Date().toISOString().slice(0, 10);
 
@@ -1857,6 +1858,7 @@
               </div>
 
               <!-- 3. Select House No (Hidden when Delivery is selected) -->
+              <!-- 3. Select House No (Hidden when Delivery is selected; excludes STORE for Hopper Input) -->
               ${!isDelivery ? `
               <div>
                 <div class="flex items-center justify-between mb-2">
@@ -1864,12 +1866,11 @@
                   <span class="text-[11px] font-bold text-farm-700">Tap pill</span>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                  ${(groupHouses.length ? groupHouses : appState.houses).map(h => {
+                  ${(nonStoreHouses.length ? nonStoreHouses : groupHouses).map(h => {
                     const selected = uiState.selectedHouseId === h.id;
-                    const isStore = h.isStore || String(h.name).trim().toUpperCase() === 'STORE';
                     return `
                       <button type="button" onclick="selectWorkerHouse('${h.id}')" class="px-3.5 py-2 rounded-full border text-xs font-extrabold flex items-center gap-1.5 transition ${selected ? 'bg-farm-900 text-white border-farm-900 shadow-sm' : 'bg-earth-50 text-earth-800 border-earth-200 hover:bg-earth-100'}">
-                        <i data-lucide="${isStore ? 'warehouse' : 'home'}" class="w-3.5 h-3.5 ${selected ? 'text-harvest-400' : 'text-earth-500'}"></i>
+                        <i data-lucide="home" class="w-3.5 h-3.5 ${selected ? 'text-harvest-400' : 'text-earth-500'}"></i>
                         <span>${escapeHtml(h.name)}</span>
                       </button>
                     `;
@@ -2267,16 +2268,13 @@
     // Worker Form Interactive Handlers
     function setEntryType(type) {
       uiState.selectedEntryType = type;
-      renderApp(true);
-    }
-
-    function setDeliveryUnitMode(mode) {
-      uiState.deliveryUnitMode = mode;
-      if (mode === 'silo') {
+      if (type === 'output') {
         const groupHouses = getSortedGroupHouses(uiState.selectedGroupId);
         const nonStore = groupHouses.filter(h => !(h.isStore || String(h.name).trim().toUpperCase() === 'STORE'));
         if (nonStore.length > 0 && !nonStore.some(h => h.id === uiState.selectedHouseId)) {
           uiState.selectedHouseId = nonStore[0].id;
+          const houseWorkers = appState.workers.filter(w => w.houseId === uiState.selectedHouseId);
+          if (houseWorkers.length > 0) uiState.selectedWorkerId = houseWorkers[0].id;
         }
       }
       renderApp(true);
@@ -2351,9 +2349,11 @@
 
     function selectWorkerGroup(groupId) {
       uiState.selectedGroupId = groupId;
-      const groupHouses = appState.houses.filter(h => h.groupId === groupId);
-      if (groupHouses.length > 0) {
-        uiState.selectedHouseId = groupHouses[0].id;
+      const groupHouses = getSortedGroupHouses(groupId);
+      const nonStore = groupHouses.filter(h => !(h.isStore || String(h.name).trim().toUpperCase() === 'STORE'));
+      const candidateHouses = uiState.selectedEntryType === 'output' && nonStore.length > 0 ? nonStore : groupHouses;
+      if (candidateHouses.length > 0) {
+        uiState.selectedHouseId = candidateHouses[0].id;
         const houseWorkers = appState.workers.filter(w => w.houseId === uiState.selectedHouseId);
         if (houseWorkers.length > 0) uiState.selectedWorkerId = houseWorkers[0].id;
       }
