@@ -2522,7 +2522,8 @@
       }
 
       uiState.latestSubmittedIds = newlyAddedIds;
-      saveState(true);
+      appState._hasPendingCloudChanges = true;
+      saveState(false);
 
       uiState.bagCount = 0;
       uiState.siloTons = 0;
@@ -2542,6 +2543,9 @@
                 : `Logged ${finalBags} bags (${(finalBags * 50).toLocaleString()} kg)`));
       showSnackbar(labelMsg, 'success');
       renderApp(true);
+      if (appState.dropbox.accessToken || appState.dropbox.refreshToken) {
+        syncToDropbox(true);
+      }
       requestAnimationFrame(() => {
         const recentSection = document.getElementById('recent-logs-section');
         if (recentSection) {
