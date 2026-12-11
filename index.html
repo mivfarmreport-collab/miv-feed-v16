@@ -2034,48 +2034,33 @@
         `;
       }
 
-      const filterId = uiState.summaryGroupFilter || 'all';
-      const isAll = filterId === 'all';
-      const activeGroup = isAll ? null : (activeUserGroups.find(g => g.id === filterId) || activeUserGroups[0]);
-      const targetGroupId = isAll ? null : activeGroup.id;
+      if (!activeUserGroups.some(g => g.id === uiState.summaryGroupFilter)) {
+        uiState.summaryGroupFilter = activeUserGroups[0].id;
+      }
+      const activeGroup = activeUserGroups.find(g => g.id === uiState.summaryGroupFilter) || activeUserGroups[0];
+      const targetGroupId = activeGroup.id;
 
       const cycleInfo = getCycleDayInfo(targetGroupId);
       const { start: cycleStart, end: cycleEnd } = getCycleWindowDates(targetGroupId);
 
-      // Compute cycle window bounds across active groups when 'All Groups' is selected
-      let displayStart = cycleStart;
-      let displayEnd = cycleEnd;
-      if (isAll && activeUserGroups.length > 0) {
-        const starts = activeUserGroups.map(g => getCycleWindowDates(g.id).start.getTime());
-        const ends = activeUserGroups.map(g => getCycleWindowDates(g.id).end.getTime());
-        displayStart = new Date(Math.min(...starts));
-        displayEnd = new Date(Math.max(...ends));
-      }
-
-      const activeGroupIds = new Set(activeUserGroups.map(g => g.id));
-      const cycleRecs = getCycleRecords(targetGroupId).filter(r => activeGroupIds.has(r.groupId));
+      const cycleRecs = getCycleRecords(targetGroupId).filter(r => r.groupId === activeGroup.id);
       let hopperConsumed = 0;
       let totalDelivered = 0;
       cycleRecs.forEach(r => {
-        if (!isAll && activeGroup && r.groupId !== activeGroup.id) return;
+        if (r.groupId !== activeGroup.id) return;
         if (r.entryType === 'input') totalDelivered += Number(r.bags) || 0;
         else hopperConsumed += Number(r.bags) || 0;
       });
       const storeBalance = totalDelivered - hopperConsumed;
 
-      const housesToShow = isAll
-        ? activeUserGroups.flatMap(g => getSortedGroupHouses(g.id))
-        : getSortedGroupHouses(activeGroup.id);
+      const housesToShow = getSortedGroupHouses(activeGroup.id);
 
       return `
         <div class="space-y-4 fade-in">
           <!-- Group Filter Pills Bar -->
           <div class="flex items-center gap-2 overflow-x-auto no-scrollbar bg-white p-2 rounded-2xl shadow-soft border border-earth-200/70">
-            <button onclick="uiState.summaryGroupFilter='all'; renderApp(true)" class="px-3.5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition ${isAll ? 'bg-farm-900 text-white shadow-2xs' : 'bg-earth-50 text-earth-700 hover:bg-earth-100'}">
-              All ${activeUserGroups.length} Groups
-            </button>
             ${activeUserGroups.map(g => {
-              const active = !isAll && activeGroup && activeGroup.id === g.id;
+              const active = activeGroup.id === g.id;
               return `
                 <button onclick="uiState.summaryGroupFilter='${g.id}'; renderApp(true)" class="px-3.5 py-2 rounded-full text-xs font-extrabold whitespace-nowrap transition ${active ? 'bg-farm-900 text-white shadow-2xs' : 'bg-earth-50 text-earth-700 hover:bg-earth-100'}">
                   ${escapeHtml(g.name)}
@@ -2089,36 +2074,22 @@
             <div class="flex items-start justify-between gap-2">
               <div>
                 <span class="text-[10px] font-extrabold uppercase tracking-wider text-harvest-400">
-                  ${isAll ? `ALL ${activeUserGroups.length} GROUPS` : escapeHtml(activeGroup.name)} &bull; CYCLE SUMMARY
+                  ${escapeHtml(activeGroup.name)} &bull; CYCLE SUMMARY
                 </span>
-                <h2 class="text-xl font-extrabold mt-0.5">${isAll ? 'Individual Group Cycles' : escapeHtml(cycleInfo.name)}</h2>
+                <h2 class="text-xl font-extrabold mt-0.5">${escapeHtml(cycleInfo.name)}</h2>
                 <p class="text-xs font-medium text-emerald-300 mt-1">
-                  ${formatShortDate(displayStart.toISOString())} &rarr; ${formatShortDate(displayEnd.toISOString())}
+                  ${formatShortDate(cycleStart.toISOString())} &rarr; ${formatShortDate(cycleEnd.toISOString())}
                 </p>
               </div>
               <div class="px-3 py-2 rounded-2xl bg-white/10 border border-white/15 text-center shrink-0">
-                <span class="text-sm font-extrabold text-harvest-400 block">${isAll ? `${activeUserGroups.length} Groups` : `Day ${cycleInfo.dayNum}`}</span>
-                <span class="text-[10px] text-farm-200 block">${isAll ? 'Active Cycles' : `of ${cycleInfo.totalDays} Days`}</span>
+                <span class="text-sm font-extrabold text-harvest-400 block">Day ${cycleInfo.dayNum}</span>
+                <span class="text-[10px] text-farm-200 block">of ${cycleInfo.totalDays} Days</span>
               </div>
             </div>
 
-            ${isAll ? `
-              <div class="grid grid-cols-2 gap-1.5 mt-3">
-                ${activeUserGroups.map(g => {
-                  const gci = getCycleDayInfo(g.id);
-                  return `
-                    <div onclick="uiState.summaryGroupFilter='${g.id}'; renderApp()" class="cursor-pointer bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl px-2.5 py-1.5 flex items-center justify-between text-[11px] transition">
-                      <span class="font-bold text-white truncate">${escapeHtml(g.name)} (${escapeHtml(gci.name)})</span>
-                      <span class="font-extrabold text-harvest-400 shrink-0 ml-1">D${gci.dayNum}/${gci.totalDays}</span>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            ` : `
-              <div class="w-full h-2 bg-farm-950 rounded-full overflow-hidden mt-3.5">
-                <div class="h-full bg-gradient-to-r from-harvest-400 to-emerald-400 rounded-full" style="width: ${cycleInfo.pct}%"></div>
-              </div>
-            `}
+            <div class="w-full h-2 bg-farm-950 rounded-full overflow-hidden mt-3.5">
+              <div class="h-full bg-gradient-to-r from-harvest-400 to-emerald-400 rounded-full" style="width: ${cycleInfo.pct}%"></div>
+            </div>
 
             <div class="grid grid-cols-3 gap-2 mt-4">
               <div class="bg-white/10 border border-white/10 rounded-2xl p-2.5">
@@ -2143,7 +2114,7 @@
           <div class="space-y-3">
             <div class="flex items-center justify-between px-1">
               <h3 class="text-xs font-extrabold uppercase tracking-wider text-earth-700">
-                ${isAll ? 'ALL FARM HOUSES' : `${escapeHtml(activeGroup.name)} HOUSES`} (${cycleInfo.totalDays}-DAY CYCLE)
+                ${escapeHtml(activeGroup.name)} HOUSES (${cycleInfo.totalDays}-DAY CYCLE)
               </h3>
               <span class="text-xs font-bold text-farm-700">${housesToShow.length} Houses</span>
             </div>
