@@ -2280,6 +2280,20 @@
       renderApp(true);
     }
 
+    function setDeliveryUnitMode(mode) {
+      uiState.deliveryUnitMode = mode === 'silo' ? 'silo' : 'bags';
+      if (uiState.deliveryUnitMode === 'silo') {
+        const groupHouses = getSortedGroupHouses(uiState.selectedGroupId);
+        const nonStore = groupHouses.filter(h => !(h.isStore || String(h.name).trim().toUpperCase() === 'STORE'));
+        if (nonStore.length > 0 && !nonStore.some(h => h.id === uiState.selectedHouseId)) {
+          uiState.selectedHouseId = nonStore[0].id;
+          const houseWorkers = appState.workers.filter(w => w.houseId === uiState.selectedHouseId);
+          if (houseWorkers.length > 0) uiState.selectedWorkerId = houseWorkers[0].id;
+        }
+      }
+      renderApp(true);
+    }
+
     function adjustSiloTon(delta) {
       const current = parseFloat(uiState.siloTons) || 0;
       const next = Math.round(Math.max(0, Math.min(30, current + delta)) * 100) / 100;
