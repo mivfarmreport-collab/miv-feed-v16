@@ -3071,7 +3071,7 @@
     }
 
     function printFilteredReportPdf() {
-      const records = getFilteredReportRecords();
+      const records = [...getFilteredReportRecords()].sort((a, b) => new Date(a.datetime) - new Date(b.datetime));
       if (records.length === 0) {
         showSnackbar('No records to print for this filter', 'error');
         return;
